@@ -39,18 +39,21 @@ export const timelineRouter = createTRPCRouter({
             id: "past",
             date: new Date(now - 1000 * 60 * 60 * 24 * 365).toISOString(),
             title: "Past",
+            summary: "A sample past event.",
             tags: ["archive", "history"],
           },
           {
             id: "present",
             date: new Date().toISOString(),
             title: "Present",
+            summary: "Right now.",
             tags: ["now", "live"],
           },
           {
             id: "future",
             date: new Date(now + 1000 * 60 * 60 * 24 * 365).toISOString(),
             title: "Future",
+            summary: "Some time ahead.",
             tags: ["planning", "vision"],
           },
         ];
@@ -67,6 +70,7 @@ export const timelineRouter = createTRPCRouter({
           id: string;
           date: string;
           title: string;
+          summary?: string | null;
           tags: string[];
         }>;
 
@@ -94,6 +98,7 @@ export const timelineRouter = createTRPCRouter({
         id: String(e.id),
         date: new Date(e.date).toISOString(),
         title: e.title,
+        summary: e.summary,
         tags: tagsByEvent.get(e.id) ?? [],
       }));
     }),
@@ -229,52 +234,52 @@ export const timelineRouter = createTRPCRouter({
         title: "Original Release (PC/PS3/360)",
         summary:
           "You wake up in a cart. Todd Howard whispers: 'See that mountain? You can climb it.'",
-        tags: ["release", "pc", "ps3", "xbox360"],
+        tags: ["skyrim"],
       },
       {
         when: new Date("2013-06-04T00:00:00Z"),
         title: "Legendary Edition",
         summary: "All DLC bundled. Because you were going to buy them anyway.",
-        tags: ["edition", "dlc"],
+        tags: ["skyrim"],
       },
       {
         when: new Date("2016-10-28T00:00:00Z"),
         title: "Special Edition (PC/PS4/Xbox One)",
         summary:
           "Remastered. Now with 37% more God Rays and 200% more 'it just works'.",
-        tags: ["remaster", "pc", "ps4", "xboxone"],
+        tags: ["skyrim"],
       },
       {
         when: new Date("2017-11-17T00:00:00Z"),
         title: "Switch Port",
         summary: "Skyrim on the go. Fus Ro Dah on the bus.",
-        tags: ["switch", "port"],
+        tags: ["skyrim"],
       },
       {
         when: new Date("2017-11-17T00:00:00Z"),
         title: "Skyrim VR (PSVR)",
         summary:
           "You can literally look a dragon in the eye. It still shouts you off a cliff.",
-        tags: ["vr", "psvr"],
+        tags: ["skyrim"],
       },
       {
         when: new Date("2018-04-03T00:00:00Z"),
         title: "Skyrim VR (PC VR)",
         summary: "Now your GPU hears the dragon too.",
-        tags: ["vr", "pc"],
+        tags: ["skyrim"],
       },
       {
         when: new Date("2018-06-10T00:00:00Z"),
         title: "Very Special Edition (Alexa)",
         summary:
           "Yes, this actually exists. 'Alexa, eat all the cheese wheels.'",
-        tags: ["alexa", "meme"],
+        tags: ["skyrim"],
       },
       {
         when: new Date("2021-11-11T00:00:00Z"),
         title: "Anniversary Edition",
         summary: "Ten years later. We celebrate by re-buying Skyrim. Again.",
-        tags: ["anniversary", "ps5", "seriesX|S", "pc"],
+        tags: ["skyrim"],
       },
     ];
 

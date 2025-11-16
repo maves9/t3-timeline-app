@@ -12,6 +12,7 @@ type Highlight = {
   id: string;
   date: string;
   title: string;
+  summary?: string | null;
   tags: string[];
 };
 
@@ -34,11 +35,6 @@ export default function Timeline(): React.ReactElement {
     onSuccess: async (res) => {
       setActiveTimelineId(res.id);
       await utils.timeline.listTimelines.invalidate();
-      await utils.timeline.getHighlights.invalidate();
-    },
-  });
-  const createEvent = api.timeline.createEvent.useMutation({
-    onSuccess: async () => {
       await utils.timeline.getHighlights.invalidate();
     },
   });
@@ -71,11 +67,11 @@ export default function Timeline(): React.ReactElement {
     ) as HTMLDivElement | null;
     if (!wrapper) return;
 
-    const height = 160;
     const padding = 60;
 
     const draw = () => {
       const width = wrapper.clientWidth || 800;
+      const height = Math.max(160, wrapper.clientHeight || 160);
 
       const svg = select(wrapper)
         .selectAll("svg")
@@ -84,7 +80,7 @@ export default function Timeline(): React.ReactElement {
         .attr("width", width)
         .attr("height", height)
         .attr("viewBox", `0 0 ${width} ${height}`)
-        .style("display", "block") as any;
+        .attr("class", "block") as any;
 
       svg.selectAll("*").remove();
 
@@ -104,13 +100,93 @@ export default function Timeline(): React.ReactElement {
         .range([padding, width - padding]);
 
       const g = svg.append("g");
+
+      // Gridlines group (behind everything else)
+      const gridG = g
+        .append("g")
+        .attr("class", "grid pointer-events-none");
       g.append("line")
         .attr("x1", padding)
         .attr("x2", width - padding)
         .attr("y1", height / 2)
         .attr("y2", height / 2)
-        .attr("stroke", "#ffffff66")
-        .attr("stroke-width", 2);
+        .attr("class", "stroke-2 [stroke:#ffffff66]");
+
+      // Helper to render vertical guide lines and tick labels for a given scale
+      const renderGrid = (scaleFn: (d: Date) => number) => {
+        const hasTicks = typeof (scaleFn as any).ticks === "function";
+        const ticks = hasTicks ? (scaleFn as any).ticks(8) : x.ticks(8);
+
+        // Choose a date formatter based on the current domain span
+        const domain: [Date, Date] = (hasTicks && typeof (scaleFn as any).domain === "function")
+          ? (scaleFn as any).domain()
+          : x.domain();
+        const spanMs = Math.abs(+domain[1] - +domain[0]);
+        const oneDay = 24 * 60 * 60 * 1000;
+        const oneYear = 365 * oneDay;
+        const fmt = (d: Date) => {
+          // Use Intl.DateTimeFormat to avoid adding deps
+          if (spanMs <= 2 * oneDay) {
+            // Show time with short month/day
+            return new Intl.DateTimeFormat(undefined, {
+              month: "short",
+              day: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+            }).format(d);
+          }
+          if (spanMs <= 60 * oneDay) {
+            return new Intl.DateTimeFormat(undefined, {
+              month: "short",
+              day: "numeric",
+            }).format(d);
+          }
+          if (spanMs <= 2 * oneYear) {
+            return new Intl.DateTimeFormat(undefined, {
+              month: "short",
+              year: "numeric",
+            }).format(d);
+          }
+          return new Intl.DateTimeFormat(undefined, { year: "numeric" }).format(d);
+        };
+
+        const lines = (gridG as any)
+          .selectAll("line.vtick")
+          .data(ticks, (d: any) => d.valueOf());
+
+        lines
+          .enter()
+          .append("line")
+          .attr("class", "vtick")
+          .merge(lines as any)
+          .attr("x1", (d: Date) => scaleFn(d))
+          .attr("x2", (d: Date) => scaleFn(d))
+          .attr("y1", 16)
+          .attr("y2", height - 16)
+          .attr(
+            "class",
+            "vtick [stroke:#ffffff22] stroke-[1px] [shape-rendering:crispEdges]",
+          );
+
+        lines.exit().remove();
+
+        // Labels for ticks
+        const labels = (gridG as any)
+          .selectAll("text.vtick-label")
+          .data(ticks, (d: any) => d.valueOf());
+
+        labels
+          .enter()
+          .append("text")
+          .attr("class", "vtick-label [fill:#ffffffaa] text-[10px] pointer-events-none select-none")
+          .attr("text-anchor", "middle")
+          .merge(labels as any)
+          .attr("x", (d: Date) => scaleFn(d))
+          .attr("y", height - 4)
+          .text((d: Date) => fmt(d));
+
+        labels.exit().remove();
+      };
 
       const groups = g
         .selectAll("g.point")
@@ -125,35 +201,39 @@ export default function Timeline(): React.ReactElement {
       const circles = groups
         .append("circle")
         .attr("r", 9)
-        .attr("fill", (_d: Highlight, i: number) =>
-          i === 1 ? "hsl(120,70%,50%)" : "hsl(220,65%,60%)",
-        )
-        .attr("stroke", "#000")
-        .attr("stroke-width", 1);
+        .attr("class", (_d: Highlight, i: number) =>
+          [
+            i === 1
+              ? "fill-[hsl(120,70%,50%)]"
+              : "fill-[hsl(220,65%,60%)]",
+            "[stroke:#000] stroke-[1px] transition-opacity duration-500 ease-in-out",
+          ].join(" ")
+        );
 
       const justClearedFilter =
         prevSelectedTagRef.current != null && selectedTag == null;
       if (justClearedFilter) {
-        circles.style("opacity", 0).style("transition", "opacity 500ms ease");
+        circles.classed("opacity-0", true);
         setTimeout(() => {
-          select(wrapper).selectAll("g.point circle").style("opacity", 1);
+          select(wrapper)
+            .selectAll("g.point circle")
+            .classed("opacity-0", false);
         }, 20);
       } else {
-        circles.style("opacity", 1).style("transition", "none");
+        circles.classed("opacity-0", false);
       }
 
       groups
         .append("text")
         .attr("y", -18)
         .attr("text-anchor", "middle")
-        .attr("fill", "#fff")
-        .attr("font-size", 12)
+        .attr("class", "event-label [fill:#fff] text-[12px]")
         .text((d: Highlight) => d.title);
 
       // Utility: hide overlapping labels based on current scale function
       const applyLabelCollision = (scaleFn: (d: Date) => number) => {
         const paddingPx = 6;
-        const labelSel = g.selectAll("g.point text");
+        const labelSel = g.selectAll("g.point text.event-label");
         type Info = { node: SVGTextElement; cx: number; w: number };
         const infos: Info[] = (labelSel.nodes() as Element[])
           .map((nd) => {
@@ -183,23 +263,18 @@ export default function Timeline(): React.ReactElement {
         .selectAll<HTMLDivElement, unknown>(".timeline-tooltip")
         .data([null])
         .join("div")
-        .attr("class", "timeline-tooltip")
-        .style("position", "absolute")
-        .style("pointer-events", "none")
-        .style("background", "rgba(0,0,0,0.85)")
-        .style("color", "#fff")
-        .style("padding", "6px 8px")
-        .style("border-radius", "6px")
-        .style("font-size", "12px")
-        .style("display", "none");
+        .attr(
+          "class",
+          "timeline-tooltip absolute pointer-events-none bg-black/85 text-white px-2 py-1 rounded text-xs hidden",
+        );
 
       circles
         .on("mouseenter", function (event: any, d: Highlight) {
           const rect = wrapper.getBoundingClientRect();
           tooltip
-            .style("display", "block")
+            .classed("hidden", false)
             .html(
-              `<strong>${d.title}</strong><br/><small>${new Date(d.date).toLocaleString()}</small><br/><small>${d.tags.join(", ")}</small>`,
+              `<strong>${d.title}</strong><br/><small>${new Date(d.date).toLocaleString()}</small>${d.summary ? `<br/><small>${d.summary}</small>` : ""}<br/><small>tags: ${d.tags.join(", ")}</small>`,
             )
             .style(
               "left",
@@ -208,7 +283,7 @@ export default function Timeline(): React.ReactElement {
             .style("top", `${(event as MouseEvent).clientY - rect.top + 10}px`);
         })
         .on("mouseleave", function () {
-          tooltip.style("display", "none");
+          tooltip.classed("hidden", true);
         });
 
       groups.each(function (this: any, d: Highlight) {
@@ -231,10 +306,12 @@ export default function Timeline(): React.ReactElement {
             .attr("ry", 6)
             .attr("width", w)
             .attr("height", 18)
-            .attr("fill", selectedTag === tag ? "#ffffff22" : "#ffffff12")
-            .attr("stroke", selectedTag === tag ? "#fff" : "#ffffff66")
-            .attr("stroke-width", 0.8)
-            .style("cursor", "pointer")
+            .attr(
+              "class",
+              selectedTag === tag
+                ? "fill-white/10 [stroke:#ffffff] stroke-[0.8px] cursor-pointer"
+                : "fill-white/5 [stroke:#ffffff66] stroke-[0.8px] cursor-pointer",
+            )
             .on("click", function (event: any) {
               event.stopPropagation();
               setSelectedTag((prev) => (prev === tag ? null : tag));
@@ -244,10 +321,8 @@ export default function Timeline(): React.ReactElement {
             .append("text")
             .attr("x", 8)
             .attr("y", 4)
-            .attr("fill", "#fff")
-            .attr("font-size", 10)
-            .text(tag)
-            .style("pointer-events", "none");
+            .attr("class", "[fill:#fff] text-[10px] pointer-events-none")
+            .text(tag);
 
           xOffset += w + gap;
         });
@@ -266,6 +341,9 @@ export default function Timeline(): React.ReactElement {
               `translate(${zx(new Date(d.date))}, ${height / 2})`,
           );
           applyLabelCollision((d: Date) => zx(d));
+
+          // Update gridlines according to zoomed scale
+          renderGrid((d: Date) => zx(d));
         };
         const zoom = d3Zoom().scaleExtent([0.5, 20]).on("zoom", zoomed);
         svgSel.call(zoom as any).on("dblclick.zoom", null);
@@ -274,6 +352,9 @@ export default function Timeline(): React.ReactElement {
 
       // Initial label collision pass
       applyLabelCollision((d: Date) => x(d));
+
+      // Initial gridlines render
+      renderGrid((d: Date) => x(d));
     };
 
     draw();
@@ -296,46 +377,110 @@ export default function Timeline(): React.ReactElement {
   const canAdd = useMemo(() => !!activeTimelineId, [activeTimelineId]);
 
   return (
-    <div ref={rootRef} className="relative w-full max-w-4xl px-4 py-6">
-      <div className="flex items-center justify-between">
-        <h2 className="mb-2 text-xl font-semibold">Timeline overview</h2>
-        <div className="flex items-center gap-2">
-          {selectedTag ? (
+    <div ref={rootRef} className="relative w-full max-w-none px-4 py-6">
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <h2 className="mb-2 text-xl font-semibold">Timeline overview</h2>
+          <div className="flex items-center gap-2">
+            {selectedTag ? (
+              <button
+                onClick={() => setSelectedTag(null)}
+                className="ml-2 rounded bg-white/10 px-3 py-1 text-sm hover:bg-white/20"
+              >
+                Clear: {selectedTag}
+              </button>
+            ) : null}
             <button
-              onClick={() => setSelectedTag(null)}
-              className="ml-2 rounded bg-white/10 px-3 py-1 text-sm hover:bg-white/20"
+              onClick={async () => {
+                await seedSkyrim.mutateAsync();
+              }}
+              className="rounded bg-white/10 px-3 py-1 text-sm hover:bg-white/20"
             >
-              Clear: {selectedTag}
+              Seed Skyrim timeline
             </button>
-          ) : null}
-          <button
-            onClick={async () => {
-              await seedSkyrim.mutateAsync();
-            }}
-            className="rounded bg-white/10 px-3 py-1 text-sm hover:bg-white/20"
-          >
-            Seed Skyrim timeline
-          </button>
-          <button
-            disabled={!canAdd || !activeTimelineId}
-            onClick={() => {
-              if (!activeTimelineId) return;
-              const now = new Date();
-              createEvent.mutate({
-                timelineId: activeTimelineId,
-                title: `New Event ${now.toLocaleTimeString()}`,
-                date: now,
-                tags: ["demo"],
-              });
-            }}
-            className="rounded bg-white/10 px-3 py-1 text-sm hover:bg-white/20 disabled:opacity-50"
-          >
-            Add demo event
-          </button>
+            <button
+              disabled={!canAdd || !activeTimelineId}
+              onClick={() => {
+                if (!activeTimelineId) return;
+                // Navigate to the dedicated event creation page with the active timeline preselected
+                const url = new URL(
+                  "/events/new",
+                  typeof window !== "undefined" ? window.location.origin : "http://localhost",
+                );
+                url.searchParams.set("timelineId", String(activeTimelineId));
+                window.location.assign(url.toString());
+              }}
+              className="rounded bg-white/10 px-3 py-1 text-sm hover:bg-white/20 disabled:opacity-50"
+            >
+              Add event
+            </button>
+          </div>
         </div>
+
+        {/* Tabs for multiple timelines */}
+        {Array.isArray(timelines) && timelines.length > 1 ? (
+          <div
+            role="tablist"
+            aria-label="Timelines"
+            className="flex items-center gap-2 overflow-x-auto pb-1"
+          >
+            {timelines.map((t) => {
+              const active = t.id === activeTimelineId;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => setActiveTimelineId(t.id)}
+                  role="tab"
+                  aria-selected={active}
+                  tabIndex={active ? 0 : -1}
+                  className={[
+                    "rounded-full px-3 py-1 text-sm whitespace-nowrap border",
+                    active
+                      ? "bg-white/20 border-white/50"
+                      : "bg-white/10 hover:bg-white/15 border-white/20",
+                  ].join(" ")}
+                  title={t.description ?? undefined}
+                >
+                  {t.title}
+                </button>
+              );
+            })}
+            <button
+              onClick={() => {
+                const nextIndex = (timelines?.length ?? 0) + 1;
+                const title = prompt("New timeline title", `Timeline ${nextIndex}`)?.trim();
+                if (!title) return;
+                createTimeline.mutate({ title });
+              }}
+              className="ml-1 rounded-full bg-white/10 px-3 py-1 text-sm hover:bg-white/20"
+            >
+              + New timeline
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            {/* Single timeline state: show its title and quick add */}
+            {timelines?.[0] ? (
+              <span className="rounded-full bg-white/10 px-3 py-1 text-sm opacity-80">
+                {timelines[0]!.title}
+              </span>
+            ) : null}
+            <button
+              onClick={() => {
+                const nextIndex = (timelines?.length ?? 0) + 1;
+                const title = prompt("New timeline title", `Timeline ${nextIndex}`)?.trim();
+                if (!title) return;
+                createTimeline.mutate({ title });
+              }}
+              className="rounded-full bg-white/10 px-3 py-1 text-sm hover:bg-white/20"
+            >
+              + New timeline
+            </button>
+          </div>
+        )}
       </div>
       <div className="rounded-lg bg-white/5 p-4">
-        <div className="timeline-root w-full" />
+        <div className="timeline-root w-full h-64 md:h-72 lg:h-80" />
       </div>
     </div>
   );
