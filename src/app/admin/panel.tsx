@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument, react-hooks/exhaustive-deps */
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -61,14 +60,16 @@ export default function AdminPanel() {
     },
   });
 
-  const timelines = timelinesQuery.data ?? [];
+  const timelines = useMemo(
+    () => timelinesQuery.data ?? [],
+    [timelinesQuery.data],
+  );
   useEffect(() => {
-    if (!timelines?.length) return;
-    if (selectedTimelineId == null) {
+    if (timelines.length && selectedTimelineId == null) {
       setSelectedTimelineId(timelines[0]!.id);
       setEditTimelineTitle(timelines[0]!.title ?? "");
     }
-  }, [timelines?.length]);
+  }, [timelines, selectedTimelineId]);
 
   const selectedTimeline = useMemo(
     () => timelines.find((t) => t.id === selectedTimelineId),

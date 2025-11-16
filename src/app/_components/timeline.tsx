@@ -1,20 +1,8 @@
-/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument, @typescript-eslint/unbound-method, @typescript-eslint/non-nullable-type-assertion-style, @typescript-eslint/no-unnecessary-type-assertion, @typescript-eslint/no-unsafe-return, react-hooks/exhaustive-deps */
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/trpc/react";
-import { select } from "d3-selection";
-import { scaleTime } from "d3-scale";
-import { extent } from "d3-array";
-import { zoom as d3Zoom, zoomIdentity } from "d3-zoom";
-
-type Highlight = {
-  id: string;
-  date: string;
-  title: string;
-  summary?: string | null;
-  tags: string[];
-};
+import { renderTimeline } from "./timeline-utils";
 
 export default function Timeline(): React.ReactElement {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -54,319 +42,33 @@ export default function Timeline(): React.ReactElement {
       return;
     }
     if (timelines.length > 0 && activeTimelineId == null) {
-      setActiveTimelineId(timelines[0]!.id);
+      // timelines[0] is defined because length > 0
+      const first = timelines[0];
+      if (first) setActiveTimelineId(first.id);
     }
-  }, [timelines]);
+  }, [timelines, activeTimelineId, createTimeline]);
 
-  // Draw/Update the SVG timeline
+  // Draw/Update the SVG timeline using util
   useEffect(() => {
     const container = rootRef.current;
     if (!container) return;
-    const wrapper = container.querySelector(
-      ".timeline-root",
-    ) as HTMLDivElement | null;
+    const wrapper = container.querySelector<HTMLDivElement>(".timeline-root");
     if (!wrapper) return;
 
-    const padding = 60;
+    const justClearedFilter =
+      prevSelectedTagRef.current != null && selectedTag == null;
 
-    const draw = () => {
-      const width = wrapper.clientWidth || 800;
-      const height = Math.max(160, wrapper.clientHeight || 160);
+    const cleanup = renderTimeline({
+      root: container,
+      wrapper,
+      highlights: highlights,
+      selectedTag,
+      onTagToggle: (tag: string) =>
+        setSelectedTag((prev) => (prev === tag ? null : tag)),
+      justClearedFilter,
+    });
 
-      const svg = select(wrapper)
-        .selectAll("svg")
-        .data([null])
-        .join("svg")
-        .attr("width", width)
-        .attr("height", height)
-        .attr("viewBox", `0 0 ${width} ${height}`)
-        .attr("class", "block") as any;
-
-      svg.selectAll("*").remove();
-
-      const data = highlights ?? [];
-      const filtered = selectedTag
-        ? data.filter((h) => h.tags.includes(selectedTag))
-        : data;
-      const dates = filtered.map((d) => new Date(d.date));
-      const initialDomain = dates.length
-        ? (extent(dates) as [Date, Date])
-        : ([new Date(Date.now() - 1000 * 60 * 60 * 24 * 30), new Date()] as [
-            Date,
-            Date,
-          ]);
-      const x = scaleTime()
-        .domain(initialDomain)
-        .range([padding, width - padding]);
-
-      const g = svg.append("g");
-
-      // Gridlines group (behind everything else)
-      const gridG = g
-        .append("g")
-        .attr("class", "grid pointer-events-none");
-      g.append("line")
-        .attr("x1", padding)
-        .attr("x2", width - padding)
-        .attr("y1", height / 2)
-        .attr("y2", height / 2)
-        .attr("class", "stroke-2 [stroke:#ffffff66]");
-
-      // Helper to render vertical guide lines and tick labels for a given scale
-      const renderGrid = (scaleFn: (d: Date) => number) => {
-        const hasTicks = typeof (scaleFn as any).ticks === "function";
-        const ticks = hasTicks ? (scaleFn as any).ticks(8) : x.ticks(8);
-
-        // Choose a date formatter based on the current domain span
-        const domain: [Date, Date] = (hasTicks && typeof (scaleFn as any).domain === "function")
-          ? (scaleFn as any).domain()
-          : x.domain();
-        const spanMs = Math.abs(+domain[1] - +domain[0]);
-        const oneDay = 24 * 60 * 60 * 1000;
-        const oneYear = 365 * oneDay;
-        const fmt = (d: Date) => {
-          // Use Intl.DateTimeFormat to avoid adding deps
-          if (spanMs <= 2 * oneDay) {
-            // Show time with short month/day
-            return new Intl.DateTimeFormat(undefined, {
-              month: "short",
-              day: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-            }).format(d);
-          }
-          if (spanMs <= 60 * oneDay) {
-            return new Intl.DateTimeFormat(undefined, {
-              month: "short",
-              day: "numeric",
-            }).format(d);
-          }
-          if (spanMs <= 2 * oneYear) {
-            return new Intl.DateTimeFormat(undefined, {
-              month: "short",
-              year: "numeric",
-            }).format(d);
-          }
-          return new Intl.DateTimeFormat(undefined, { year: "numeric" }).format(d);
-        };
-
-        const lines = (gridG as any)
-          .selectAll("line.vtick")
-          .data(ticks, (d: any) => d.valueOf());
-
-        lines
-          .enter()
-          .append("line")
-          .attr("class", "vtick")
-          .merge(lines as any)
-          .attr("x1", (d: Date) => scaleFn(d))
-          .attr("x2", (d: Date) => scaleFn(d))
-          .attr("y1", 16)
-          .attr("y2", height - 16)
-          .attr(
-            "class",
-            "vtick [stroke:#ffffff22] stroke-[1px] [shape-rendering:crispEdges]",
-          );
-
-        lines.exit().remove();
-
-        // Labels for ticks
-        const labels = (gridG as any)
-          .selectAll("text.vtick-label")
-          .data(ticks, (d: any) => d.valueOf());
-
-        labels
-          .enter()
-          .append("text")
-          .attr("class", "vtick-label [fill:#ffffffaa] text-[10px] pointer-events-none select-none")
-          .attr("text-anchor", "middle")
-          .merge(labels as any)
-          .attr("x", (d: Date) => scaleFn(d))
-          .attr("y", height - 4)
-          .text((d: Date) => fmt(d));
-
-        labels.exit().remove();
-      };
-
-      const groups = g
-        .selectAll("g.point")
-        .data(filtered)
-        .join("g")
-        .classed("point", true)
-        .attr(
-          "transform",
-          (d: Highlight) => `translate(${x(new Date(d.date))}, ${height / 2})`,
-        );
-
-      const circles = groups
-        .append("circle")
-        .attr("r", 9)
-        .attr("class", (_d: Highlight, i: number) =>
-          [
-            i === 1
-              ? "fill-[hsl(120,70%,50%)]"
-              : "fill-[hsl(220,65%,60%)]",
-            "[stroke:#000] stroke-[1px] transition-opacity duration-500 ease-in-out",
-          ].join(" ")
-        );
-
-      const justClearedFilter =
-        prevSelectedTagRef.current != null && selectedTag == null;
-      if (justClearedFilter) {
-        circles.classed("opacity-0", true);
-        setTimeout(() => {
-          select(wrapper)
-            .selectAll("g.point circle")
-            .classed("opacity-0", false);
-        }, 20);
-      } else {
-        circles.classed("opacity-0", false);
-      }
-
-      groups
-        .append("text")
-        .attr("y", -18)
-        .attr("text-anchor", "middle")
-        .attr("class", "event-label [fill:#fff] text-[12px]")
-        .text((d: Highlight) => d.title);
-
-      // Utility: hide overlapping labels based on current scale function
-      const applyLabelCollision = (scaleFn: (d: Date) => number) => {
-        const paddingPx = 6;
-        const labelSel = g.selectAll("g.point text.event-label");
-        type Info = { node: SVGTextElement; cx: number; w: number };
-        const infos: Info[] = (labelSel.nodes() as Element[])
-          .map((nd) => {
-            const node = nd as SVGTextElement;
-            const s = select(node) as any;
-            const d = s.datum() as Highlight;
-            const cx = scaleFn(new Date(d.date));
-            const w = node.getComputedTextLength();
-            return { node, cx, w } as Info;
-          })
-          .sort((a: Info, b: Info) => a.cx - b.cx);
-
-        let lastRight = -Infinity;
-        for (const info of infos) {
-          const left = info.cx - info.w / 2;
-          const right = info.cx + info.w / 2;
-          if (left <= lastRight + paddingPx) {
-            select(info.node).attr("display", "none");
-          } else {
-            select(info.node).attr("display", null);
-            lastRight = right;
-          }
-        }
-      };
-
-      const tooltip = select(rootRef.current as HTMLDivElement)
-        .selectAll<HTMLDivElement, unknown>(".timeline-tooltip")
-        .data([null])
-        .join("div")
-        .attr(
-          "class",
-          "timeline-tooltip absolute pointer-events-none bg-black/85 text-white px-2 py-1 rounded text-xs hidden",
-        );
-
-      circles
-        .on("mouseenter", function (event: any, d: Highlight) {
-          const rect = wrapper.getBoundingClientRect();
-          tooltip
-            .classed("hidden", false)
-            .html(
-              `<strong>${d.title}</strong><br/><small>${new Date(d.date).toLocaleString()}</small>${d.summary ? `<br/><small>${d.summary}</small>` : ""}<br/><small>tags: ${d.tags.join(", ")}</small>`,
-            )
-            .style(
-              "left",
-              `${(event as MouseEvent).clientX - rect.left + 10}px`,
-            )
-            .style("top", `${(event as MouseEvent).clientY - rect.top + 10}px`);
-        })
-        .on("mouseleave", function () {
-          tooltip.classed("hidden", true);
-        });
-
-      groups.each(function (this: any, d: Highlight) {
-        const g = select(this as unknown as SVGGElement);
-        const tagY = 18;
-        const gap = 6;
-        let xOffset = -((d.tags.length * 48) / 2);
-
-        d.tags.forEach((tag: string) => {
-          const w = Math.max(36, tag.length * 8);
-          const tagG = g
-            .append("g")
-            .attr("transform", `translate(${xOffset}, ${tagY})`);
-
-          tagG
-            .append("rect")
-            .attr("x", 0)
-            .attr("y", -10)
-            .attr("rx", 6)
-            .attr("ry", 6)
-            .attr("width", w)
-            .attr("height", 18)
-            .attr(
-              "class",
-              selectedTag === tag
-                ? "fill-white/10 [stroke:#ffffff] stroke-[0.8px] cursor-pointer"
-                : "fill-white/5 [stroke:#ffffff66] stroke-[0.8px] cursor-pointer",
-            )
-            .on("click", function (event: any) {
-              event.stopPropagation();
-              setSelectedTag((prev) => (prev === tag ? null : tag));
-            });
-
-          tagG
-            .append("text")
-            .attr("x", 8)
-            .attr("y", 4)
-            .attr("class", "[fill:#fff] text-[10px] pointer-events-none")
-            .text(tag);
-
-          xOffset += w + gap;
-        });
-      });
-
-      // Attach zoom after initial draw
-      try {
-        const svgSel = select(wrapper).select("svg");
-        const baseX = x.copy();
-        const zoomed = (event: any) => {
-          const zx = event.transform.rescaleX(baseX);
-          const groupsSel = svgSel.selectAll<SVGGElement, Highlight>("g.point");
-          groupsSel.attr(
-            "transform",
-            (d: Highlight) =>
-              `translate(${zx(new Date(d.date))}, ${height / 2})`,
-          );
-          applyLabelCollision((d: Date) => zx(d));
-
-          // Update gridlines according to zoomed scale
-          renderGrid((d: Date) => zx(d));
-        };
-        const zoom = d3Zoom().scaleExtent([0.5, 20]).on("zoom", zoomed);
-        svgSel.call(zoom as any).on("dblclick.zoom", null);
-        svgSel.call(zoom.transform as any, zoomIdentity);
-      } catch {}
-
-      // Initial label collision pass
-      applyLabelCollision((d: Date) => x(d));
-
-      // Initial gridlines render
-      renderGrid((d: Date) => x(d));
-    };
-
-    draw();
-    const ro = new ResizeObserver(() => draw());
-    ro.observe(wrapper);
-
-    return () => {
-      ro.disconnect();
-      select(rootRef.current as HTMLDivElement)
-        .selectAll(".timeline-tooltip")
-        .remove();
-    };
+    return cleanup;
   }, [highlights, selectedTag]);
 
   // Track previous tag to animate clear-filter case
@@ -462,7 +164,7 @@ export default function Timeline(): React.ReactElement {
             {/* Single timeline state: show its title and quick add */}
             {timelines?.[0] ? (
               <span className="rounded-full bg-white/10 px-3 py-1 text-sm opacity-80">
-                {timelines[0]!.title}
+                {timelines?.[0]?.title}
               </span>
             ) : null}
             <button

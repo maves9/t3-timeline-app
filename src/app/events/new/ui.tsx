@@ -31,10 +31,10 @@ export default function CreateEventForm() {
     const q = searchParams?.get("timelineId");
     if (q && Number.isFinite(Number(q))) {
       setTimelineId(Number(q));
-    } else if ((timelines?.length ?? 0) > 0) {
-      setTimelineId(timelines![0]!.id);
+    } else if (timelines && timelines.length > 0) {
+      setTimelineId(timelines[0]!.id);
     }
-  }, [searchParams, timelines?.length]);
+  }, [searchParams, timelines]);
 
   const canSubmit = useMemo(() => {
     if (!timelineId) return false;
