@@ -1,58 +1,58 @@
-"use client";
+"use client"
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { api } from "@/trpc/react";
+import { useEffect, useMemo, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { api } from "@/trpc/react"
 
 export default function CreateEventForm() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const router = useRouter()
+  const searchParams = useSearchParams()
 
-  const { data: timelines } = api.timeline.listTimelines.useQuery();
-  const utils = api.useUtils();
+  const { data: timelines } = api.timeline.listTimelines.useQuery()
+  const utils = api.useUtils()
 
-  const [timelineId, setTimelineId] = useState<number | null>(null);
-  const [title, setTitle] = useState("");
-  const [summary, setSummary] = useState("");
-  const [date, setDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [color, setColor] = useState("");
-  const [sourceUrl, setSourceUrl] = useState("");
-  const [tags, setTags] = useState("");
+  const [timelineId, setTimelineId] = useState<number | null>(null)
+  const [title, setTitle] = useState("")
+  const [summary, setSummary] = useState("")
+  const [date, setDate] = useState("")
+  const [endDate, setEndDate] = useState("")
+  const [color, setColor] = useState("")
+  const [sourceUrl, setSourceUrl] = useState("")
+  const [tags, setTags] = useState("")
 
   const createEvent = api.timeline.createEvent.useMutation({
     onSuccess: async () => {
-      await utils.timeline.getHighlights.invalidate();
-      router.push("/");
+      await utils.timeline.getHighlights.invalidate()
+      router.push("/")
     },
-  });
+  })
 
   useEffect(() => {
-    const q = searchParams?.get("timelineId");
+    const q = searchParams?.get("timelineId")
     if (q && Number.isFinite(Number(q))) {
-      setTimelineId(Number(q));
+      setTimelineId(Number(q))
     } else if (timelines && timelines.length > 0) {
-      setTimelineId(timelines[0]!.id);
+      setTimelineId(timelines[0]!.id)
     }
-  }, [searchParams, timelines]);
+  }, [searchParams, timelines])
 
   const canSubmit = useMemo(() => {
-    if (!timelineId) return false;
-    if (!title.trim()) return false;
-    if (!date) return false;
-    return true;
-  }, [timelineId, title, date]);
+    if (!timelineId) return false
+    if (!title.trim()) return false
+    if (!date) return false
+    return true
+  }, [timelineId, title, date])
 
   const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canSubmit || !timelineId) return;
+    e.preventDefault()
+    if (!canSubmit || !timelineId) return
 
-    const when = new Date(date);
-    const end = endDate ? new Date(endDate) : undefined;
+    const when = new Date(date)
+    const end = endDate ? new Date(endDate) : undefined
     const tagList = tags
       .split(",")
       .map((t) => t.trim())
-      .filter(Boolean);
+      .filter(Boolean)
     createEvent.mutate({
       timelineId,
       title: title.trim(),
@@ -62,8 +62,8 @@ export default function CreateEventForm() {
       color: color.trim() || undefined,
       sourceUrl: sourceUrl.trim() || undefined,
       tags: tagList,
-    });
-  };
+    })
+  }
 
   return (
     <form
@@ -176,5 +176,5 @@ export default function CreateEventForm() {
         </button>
       </div>
     </form>
-  );
+  )
 }

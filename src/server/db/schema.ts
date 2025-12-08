@@ -1,14 +1,14 @@
 // Example model schema from the Drizzle docs
 // https://orm.drizzle.team/docs/sql-schema-declaration
 
-import { sql } from "drizzle-orm";
+import { sql } from "drizzle-orm"
 import {
   integer,
   text,
   index,
   sqliteTableCreator,
   uniqueIndex,
-} from "drizzle-orm/sqlite-core";
+} from "drizzle-orm/sqlite-core"
 
 /**
  * This is an example of how to use the multi-project schema feature of Drizzle ORM. Use the same
@@ -18,7 +18,7 @@ import {
  */
 export const createTable = sqliteTableCreator(
   (name) => `t3-timeline-app_${name}`,
-);
+)
 
 // Example table left from template (kept for reference/use in demo)
 export const posts = createTable(
@@ -35,7 +35,7 @@ export const posts = createTable(
     ),
   },
   (t) => [index("name_idx").on(t.name)],
-);
+)
 
 // --- Core Timeline MVP schema ---
 
@@ -53,7 +53,7 @@ export const timelines = createTable(
     ),
   },
   (t) => [index("timeline_title_idx").on(t.title)],
-);
+)
 
 export const events = createTable(
   "event",
@@ -78,7 +78,7 @@ export const events = createTable(
     ),
   },
   (t) => [index("event_timeline_idx").on(t.timelineId)],
-);
+)
 
 export const tags = createTable(
   "tag",
@@ -91,7 +91,7 @@ export const tags = createTable(
       .notNull(),
   },
   (t) => [uniqueIndex("tag_name_unique").on(t.name)],
-);
+)
 
 export const eventTags = createTable(
   "event_tag",
@@ -104,7 +104,7 @@ export const eventTags = createTable(
       .references(() => tags.id, { onDelete: "cascade" }),
   },
   (t) => [uniqueIndex("event_tag_unique").on(t.eventId, t.tagId)],
-);
+)
 
 export const eventConnections = createTable(
   "event_connection",
@@ -124,4 +124,4 @@ export const eventConnections = createTable(
       .notNull(),
   },
   (t) => [index("event_connection_from_idx").on(t.fromEventId)],
-);
+)

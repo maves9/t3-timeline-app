@@ -1,7 +1,7 @@
-import { HydrateClient } from "@/trpc/server";
-import CreateEventForm from "./ui";
+import { HydrateClient } from "@/trpc/server"
+import CreateEventForm from "./ui"
 
-export const dynamic = "force-dynamic";
+export const dynamic = "force-dynamic"
 
 export default function NewEventPage() {
   return (
@@ -11,5 +11,5 @@ export default function NewEventPage() {
         <CreateEventForm />
       </main>
     </HydrateClient>
-  );
+  )
 }

@@ -1,7 +1,7 @@
-import { HydrateClient } from "@/trpc/server";
-import AdminPanel from "./panel";
+import { HydrateClient } from "@/trpc/server"
+import AdminPanel from "./panel"
 
-export const dynamic = "force-dynamic";
+export const dynamic = "force-dynamic"
 
 export default function AdminPage() {
   return (
@@ -11,5 +11,5 @@ export default function AdminPage() {
         <AdminPanel />
       </main>
     </HydrateClient>
-  );
+  )
 }
