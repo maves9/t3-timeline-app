@@ -1,21 +1,56 @@
 "use client"
 
-import React, { useEffect, useMemo, useRef, useState } from "react"
+import React, { useEffect, useMemo, useRef, useState, useCallback } from "react"
 import { api } from "@/trpc/react"
-import { renderTimeline } from "./timeline-utils"
+import { TimelineSVG } from "./TimelineSVG"
+import { useTimelineData, useDimensions, useTimelineZoom } from "./timeline-hooks"
+import type { ScaleTime } from "d3-scale"
 
 export default function Timeline(): React.ReactElement {
-  const rootRef = useRef<HTMLDivElement | null>(null)
+  const svgWrapperRef = useRef<HTMLDivElement | null>(null)
+  const svgRef = useRef<SVGSVGElement | null>(null)
 
   const [selectedTag, setSelectedTag] = useState<string | null>(null)
-  const prevSelectedTagRef = useRef<string | null | undefined>(undefined)
   const [activeTimelineId, setActiveTimelineId] = useState<number | null>(null)
+  const [zoomedScale, setZoomedScale] = useState<ScaleTime<number, number, never> | null>(null)
 
   // Load timelines and events
   const { data: timelines } = api.timeline.listTimelines.useQuery()
   const { data: highlights } = api.timeline.getHighlights.useQuery(
     activeTimelineId ? { timelineId: activeTimelineId } : undefined,
   )
+
+  // Track dimensions
+  const dimensions = useDimensions(svgWrapperRef)
+
+  // Compute timeline data
+  const timelineData = useTimelineData(
+    highlights,
+    selectedTag,
+    dimensions.width,
+    dimensions.height,
+  )
+
+  // Handle zoom
+  const handleZoom = useCallback((newScale: ScaleTime<number, number, never>) => {
+    setZoomedScale(newScale)
+  }, [])
+
+  useTimelineZoom(svgRef, timelineData.scale, handleZoom)
+
+  // Use zoomed scale if available, otherwise base scale
+  const currentScale = zoomedScale ?? timelineData.scale
+  const currentTicks = currentScale.ticks(8)
+  const currentFormatter = timelineData.formatter
+
+  // Recompute points with current scale
+  const currentPoints = useMemo(() => {
+    return timelineData.filtered.map((h) => ({
+      ...h,
+      x: currentScale(new Date(h.date)),
+      y: dimensions.height / 2,
+    }))
+  }, [timelineData.filtered, currentScale, dimensions.height])
 
   // Mutations
   const utils = api.useUtils()
@@ -49,38 +84,10 @@ export default function Timeline(): React.ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timelines, activeTimelineId])
 
-  // Draw/Update the SVG timeline using util
-  useEffect(() => {
-    const container = rootRef.current
-    if (!container) return
-    const wrapper = container.querySelector<HTMLDivElement>(".timeline-root")
-    if (!wrapper) return
-
-    const justClearedFilter =
-      prevSelectedTagRef.current != null && selectedTag == null
-
-    const cleanup = renderTimeline({
-      root: container,
-      wrapper,
-      highlights: highlights,
-      selectedTag,
-      onTagToggle: (tag: string) =>
-        setSelectedTag((prev) => (prev === tag ? null : tag)),
-      justClearedFilter,
-    })
-
-    return cleanup
-  }, [highlights, selectedTag])
-
-  // Track previous tag to animate clear-filter case
-  useEffect(() => {
-    prevSelectedTagRef.current = selectedTag
-  }, [selectedTag])
-
   const canAdd = useMemo(() => !!activeTimelineId, [activeTimelineId])
 
   return (
-    <div ref={rootRef} className="relative w-full max-w-none px-4 py-6">
+    <div className="relative w-full max-w-none px-4 py-6">
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <h2 className="mb-2 text-xl font-semibold">Timeline overview</h2>
@@ -190,8 +197,24 @@ export default function Timeline(): React.ReactElement {
           </div>
         )}
       </div>
-      <div className="rounded-lg bg-white/5 p-4">
-        <div className="timeline-root h-64 w-full md:h-72 lg:h-80" />
+      <div
+        ref={svgWrapperRef}
+        className="rounded-lg bg-white/5 p-4 timeline-root"
+      >
+        <div className="w-full h-64 md:h-72 lg:h-80">
+          <TimelineSVG
+            selectedTag={selectedTag}
+            onTagToggle={(tag: string) =>
+              setSelectedTag((prev) => (prev === tag ? null : tag))
+            }
+            width={dimensions.width}
+            height={dimensions.height}
+            scale={currentScale}
+            ticks={currentTicks}
+            formatter={currentFormatter}
+            points={currentPoints}
+          />
+        </div>
       </div>
     </div>
   )
